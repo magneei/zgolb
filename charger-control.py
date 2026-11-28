@@ -80,9 +80,19 @@ while True:
         if(sum(sorted([int(charge_l1), int(charge_l2), int(charge_l3)])[0:2]) > 0):
             charging_budget_amps = int((current_threshold - max_base_load)*sqrt(3))
         else: 
+            # 1-phase charging (or idle) on an IT grid: the car is connected between two lines, so its full
+            # current flows in both of them, and nothing in the third. Zaptec reports it as one "phase" whose
+            # number does not match the meter's lines, so subtract it from the two lines it really uses
+            # (single-phase-lines in config.yaml, found from the meter when charging starts) and give the car
+            # what is left on the busier of them, without the sqrt(3) factor.
             ic("1 phase charging")
-            charging_budget_amps = int((current_threshold - max_base_load)*sqrt(3))
-            #charging_budget_amps = int((current_threshold - max_base_load))
+            lines = config.get("single-phase-lines", ["L1", "L2"])
+            charge_1p = max(charge_l1, charge_l2, charge_l3)
+            house = {"L1": current_l1, "L2": current_l2, "L3": current_l3}
+            base_1p = {line: house[line] - charge_1p for line in lines}
+            max_base_load = max(base_1p.values())
+            ic("1 phase lines", lines, "base loads", base_1p)
+            charging_budget_amps = int(current_threshold - max_base_load)
         
         ic("Base loads", base_load_l1, base_load_l2, base_load_l3)
         ic("Max base load", max_base_load)

@@ -6,3 +6,4 @@ zaptec-password: "<zaptec password>"
 zaptec-charger-id: "<charger id (from zaptec)>"
 power-threshold: <threshold in watts, eg 10000>
 current-threshold: 40  # Adjust based on your main fuse rating
+single-phase-lines: [L1, L2]  # IT grid: the two meter lines a 1-phase charge flows in (see charger-control.py)
