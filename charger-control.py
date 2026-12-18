@@ -69,22 +69,20 @@ while True:
         charger_avg = [charge_l1, charge_l2, charge_l3]
         charger_now = [float(zpdata.get(f"CurrentPhase{n}", 0) or 0) for n in (1, 2, 3)]
 
-        # Phases in use now (what the budget must protect; 0 = idle, protect any start) and during the
-        # 5-minute window (what to subtract from the meter). See budget.py for the factors per line.
-        phases_now = budget.count_phases(charger_now, budget.ACTIVE_NOW_AMPS)
-        phases_avg = budget.count_phases(charger_avg, budget.ACTIVE_AVG_AMPS)
-        ic("Phases now / in average", phases_now, phases_avg, "ActivePhases", zpdata.get("ActivePhases"))
-
-        charging_budget_amps, base_loads, modes = budget.charging_budget(
-            house, charger_avg, phases_avg, phases_now, config)
+        # Budget from the 5-minute averages and from the last minute; the lower one wins, so the
+        # charger goes up slowly but comes down within a minute when a heater switches on (budget.py).
+        recent = {line: tsdb.avg_measurement("tibber", f"current{line}", minutes=1) for line in budget.LINES}
+        charging_budget_amps, slow, fast, base_loads, modes = budget.combined_budget(
+            house, charger_avg, recent, charger_now, config)
+        ic("Recent house currents", recent, "charger now", charger_now, "ActivePhases", zpdata.get("ActivePhases"))
         ic("Base loads", base_loads, "budgeted for phases", modes)
+        ic("Budget 5 min / last minute", slow, fast)
         ic("Calculated amps before sanitizing", charging_budget_amps)
 
-        # Log-only auto-detection of how much each line moves per charger amp (compare with config.yaml)
-        recent = {line: tsdb.avg_measurement("tibber", f"current{line}", minutes=1) for line in budget.LINES}
-        factors = observer.observe(recent, max(charger_now), phases_now)
+        # Log-only check of how much each line moves per branch amp (compare with config.yaml)
+        factors = observer.observe(recent, max(charger_now), budget.count_phases(charger_now, budget.ACTIVE_NOW_AMPS))
         if factors:
-            ic("Observed line factors (amps per charger amp)", phases_now, factors)
+            ic("Observed line factors (amps per branch amp)", factors)
 
         charging_budget_amps = budget.sanitize(charging_budget_amps, POWER_MIN_AMPS, POWER_MAX_AMPS)
 
