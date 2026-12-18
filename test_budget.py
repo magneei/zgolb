@@ -3,7 +3,7 @@
 import unittest
 from math import sqrt
 
-from budget import StepObserver, charging_budget, combined_budget, count_phases, line_factors, sanitize
+from budget import StepObserver, charging_budget, count_phases, line_factors, sanitize
 
 CONFIG = {"current-threshold": 25}
 S3 = sqrt(3)
@@ -91,34 +91,6 @@ class Budget(unittest.TestCase):
         budget, base, _ = charging_budget(house, [4, 0, 4], 2, 0, CONFIG)
         self.assertAlmostEqual(base["L2"], 12 - S3 * 4)
         self.assertAlmostEqual(budget, 25 - 11)
-
-
-class Combined(unittest.TestCase):
-    def test_heaters_on_bring_it_down_at_once(self):
-        # 18.12.2026 21:51: heaters on, last minute 30.3/30.7/26.9 A with the car at 11.5 A per branch,
-        # while the 5-minute average still looked like 21:48 (20.1/23.7/24.0)
-        avg = {"L1": 20.1, "L2": 23.7, "L3": 24.0}
-        recent = {"L1": 30.3, "L2": 30.7, "L3": 26.9}
-        branch = [11.5, 0.0, 11.6]
-        amps, slow, fast, _, _ = combined_budget(avg, branch, recent, branch, CONFIG)
-        self.assertGreaterEqual(slow, 20)
-        self.assertAlmostEqual(fast, S3 * (25 - (30.3 - 11.6)), places=6)
-        self.assertEqual(sanitize(amps, 6, 32), 10)
-
-    def test_increase_follows_average(self):
-        # Heaters off in the last minute: the 5-minute average still holds the budget down
-        avg = {"L1": 28, "L2": 28, "L3": 25}
-        recent = {"L1": 20, "L2": 20, "L3": 20}
-        branch = [10, 0, 10]
-        amps, slow, fast, _, _ = combined_budget(avg, branch, recent, branch, CONFIG)
-        self.assertLess(slow, fast)
-        self.assertEqual(amps, slow)
-
-    def test_missing_recent_uses_average(self):
-        avg = {"L1": 20, "L2": 20, "L3": 20}
-        amps, slow, fast, _, _ = combined_budget(avg, [5, 0, 5], {"L1": None, "L2": 1, "L3": 1}, [5, 0, 5], CONFIG)
-        self.assertEqual(amps, slow)
-        self.assertIsNone(fast)
 
 
 class Helpers(unittest.TestCase):

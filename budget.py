@@ -82,24 +82,6 @@ def charging_budget(house, charger_avg, phases_avg, phases_now, config):
     return budget, base, modes
 
 
-def combined_budget(house_avg, charger_avg, house_recent, charger_now, config):
-    """The lower of the budget from 5-minute averages and from the last minute.
-
-    Averaging keeps the charger from jumping up and down, but a heater that switches on must bring the
-    setpoint down at once, not over five minutes (18.12.2026: lines went to 30 A while the 5-minute
-    average still allowed 20 A). So increases follow the 5-minute average, decreases the last minute.
-    house_recent: 1-minute average per line (None values: use the 5-minute budget only);
-    charger_now: the latest Zaptec branch currents.
-    """
-    phases_now = count_phases(charger_now, ACTIVE_NOW_AMPS)
-    phases_avg = count_phases(charger_avg, ACTIVE_AVG_AMPS)
-    slow, base, modes = charging_budget(house_avg, charger_avg, phases_avg, phases_now, config)
-    if None in house_recent.values():
-        return slow, slow, None, base, modes
-    fast, _, _ = charging_budget(house_recent, charger_now, phases_now, phases_now, config)
-    return min(slow, fast), slow, fast, base, modes
-
-
 def sanitize(amps, minimum, maximum):
     return max(minimum, min(maximum, int(amps)))
 
