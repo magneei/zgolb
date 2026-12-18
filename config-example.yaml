@@ -7,6 +7,5 @@ zaptec-charger-id: "<charger id (from zaptec)>"
 power-threshold: <threshold in watts, eg 10000>
 current-threshold: 40  # Adjust based on your main fuse rating
 # IT grid line mapping (see budget.py). Check the "Observed line factors" log lines against these.
-single-phase-lines: [L1, L2]   # the two meter lines a 1-phase charge flows in (1 x the charger current each)
-two-phase-shared-line: L2      # 2-phase: the line with the car's N, carries sqrt(3) x; the others 1 x
-three-phase-line-factor: 0.577 # 3-phase: amps per line per charger amp; 0.577 = 1/sqrt(3), the old formula. Unverified, maybe 1.0
+single-phase-lines: [L1, L2]   # 1 phase: the two meter lines the car's single branch sits between
+two-phase-shared-line: L2      # 2 phases (open delta): the line both branches share, carries sqrt(3) x branch

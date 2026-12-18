@@ -7,29 +7,27 @@ charger-control.py controls the actual charger
 
 Update config-example.yaml with real values and store as config.yaml 
 
-## How the budget is calculated (IT grid)
+## How the budget is calculated (230 V IT grid)
 
-`budget.py` holds the math (no I/O, tested by `python3 -m unittest test_budget`). Every minute
-charger-control takes the 5-minute average current per meter line (Tibber Pulse) and per charger phase
-(Zaptec), counts how many phases the car uses (phase current above 1 A now, above 0.5 A in the average),
-and for each line the car loads requires
+`budget.py` holds the math (no I/O, tested by `python3 -m unittest test_budget`). On IT the car's
+modules ("branches") sit between two lines. Zaptec's phase currents are **branch** currents, while
+`maxChargeCurrent` limits the **line** current. Every minute charger-control takes the 5-minute
+average per meter line (Tibber Pulse) and per Zaptec phase, counts the phases in use (above 1 A now,
+above 0.5 A in the average), subtracts the car from each line to get the base load, and picks the
+largest setpoint that keeps every line the car loads at or under `current-threshold`.
 
-    base load + factor x charger current <= current-threshold
-
-where base load = meter line - factor x average charger current. The factors per line, measured at the
-cabin on 18.12.2026 (Tesla Model Y on two phases):
-
-| Car charges on | L1 | L2 | L3 | Config |
+| Car charges on | Branch current | Line amps per branch amp (L1 / L2 / L3) | Lines per setpoint amp | Config |
 |---|---|---|---|---|
-| 1 phase | 1 | 1 | 0 | `single-phase-lines: [L1, L2]` |
-| 2 phases | 1 | √3 (car's N) | 1 | `two-phase-shared-line: L2` |
-| 3 phases | 0.577 | 0.577 | 0.577 | `three-phase-line-factor` (old formula, unverified; physically probably 1.0) |
+| 1 phase | setpoint | 1 / 1 / 0 | 1 / 1 / 0 | `single-phase-lines: [L1, L2]` |
+| 2 phases (open delta) | setpoint / √3 | 1 / √3 / 1 | 0.58 / 1 / 0.58 | `two-phase-shared-line: L2` |
+| 3 phases (full delta) | setpoint / √3 | √3 / √3 / √3 | 1 / 1 / 1 | |
 
-On IT the Zaptec phase numbers do not match the meter lines, so the mapping is config, not Zaptec's
-numbering. When the car is idle the budget protects the worst case of 1, 2 and 3 phases, so a car that
-starts on two phases does not overload the shared line. The result is clamped to 6-32 A, and missing
-meter data sets 6 A. When the charger current steps by 2 A or more, the log shows
-`Observed line factors`: the measured amps per charger amp on each line, to check the config against.
+Measured at the cabin on 18.12.2026 (Tesla Model Y whose newer PCS can only do open delta on 230 V
+IT): setpoints 8/11/13/18/20 A gave branch currents 4.55/6.3/7.5/10.35/11.6 A, L2 rose 1.71-1.73 A per
+branch amp and L1/L3 0.6-0.9 A. On IT the Zaptec phase numbers do not match the meter lines, so the
+mapping is config. When the car is idle the budget protects the worst case of 1, 2 and 3 phases. The
+result is clamped to 6-32 A, and missing meter data sets 6 A. When the branch current steps by 2 A or
+more, the log shows `Observed line factors` (line amps per branch amp) to check the config against.
 
 ## Setup
 
