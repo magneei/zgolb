@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 
+import budget
 import tsdb
 import time
 import yaml
 import zaptec
-from math import sqrt
 from icecream import ic
 
 POWER_MIN_AMPS = 6
@@ -14,6 +14,7 @@ with open("config.yaml") as f:
     config = yaml.load(f, Loader=yaml.FullLoader)
 
 zpauth = zaptec.auth(config["zaptec-user"], config["zaptec-password"])
+observer = budget.StepObserver()
 
 while True:
     avg_power = tsdb.avg_measurement("tibber", "power")
@@ -24,7 +25,7 @@ while True:
 
     ic("Average", avg_power, avg_charge)
 
-    zpdata = zaptec.charger_info(config["zaptec-charger-id"], zpauth)
+    zpdata = zaptec.charger_info(config["zaptec-charger-id"], zpauth) or {}
     
     # Log raw API response to see all available fields
     ic("Full Zaptec response:", zpdata)
@@ -63,44 +64,29 @@ while True:
     ic("House currents", current_l1, current_l2, current_l3)
     ic("Charge currents", charge_l1, charge_l2, charge_l3)
 
-    if all([current_l1, current_l2, current_l3]):  # Make sure we have all phase readings
-        # Calculate non-charging load per phase
-        base_load_l1 = current_l1 - charge_l1
-        base_load_l2 = current_l2 - charge_l2
-        base_load_l3 = current_l3 - charge_l3
-        
-        # Find the highest loaded phase
-        max_base_load = max(base_load_l1, base_load_l2, base_load_l3)
-        
-        # Get number of active charging phases directly from Zaptec data
-        active_phases = int(zpdata.get("ActivePhases", 3))  # Default to 3 if not available
-            
-        # Calculate available capacity based on the most loaded phase
-        current_threshold = float(config["current-threshold"])
-        if(sum(sorted([int(charge_l1), int(charge_l2), int(charge_l3)])[0:2]) > 0):
-            charging_budget_amps = int((current_threshold - max_base_load)*sqrt(3))
-        else: 
-            # 1-phase charging (or idle) on an IT grid: the car is connected between two lines, so its full
-            # current flows in both of them, and nothing in the third. Zaptec reports it as one "phase" whose
-            # number does not match the meter's lines, so subtract it from the two lines it really uses
-            # (single-phase-lines in config.yaml, found from the meter when charging starts) and give the car
-            # what is left on the busier of them, without the sqrt(3) factor.
-            ic("1 phase charging")
-            lines = config.get("single-phase-lines", ["L1", "L2"])
-            charge_1p = max(charge_l1, charge_l2, charge_l3)
-            house = {"L1": current_l1, "L2": current_l2, "L3": current_l3}
-            base_1p = {line: house[line] - charge_1p for line in lines}
-            max_base_load = max(base_1p.values())
-            ic("1 phase lines", lines, "base loads", base_1p)
-            charging_budget_amps = int(current_threshold - max_base_load)
-        
-        ic("Base loads", base_load_l1, base_load_l2, base_load_l3)
-        ic("Max base load", max_base_load)
-        ic("Active phases", active_phases)
+    if None not in (current_l1, current_l2, current_l3):  # Make sure we have all phase readings
+        house = {"L1": current_l1, "L2": current_l2, "L3": current_l3}
+        charger_avg = [charge_l1, charge_l2, charge_l3]
+        charger_now = [float(zpdata.get(f"CurrentPhase{n}", 0) or 0) for n in (1, 2, 3)]
+
+        # Phases in use now (what the budget must protect; 0 = idle, protect any start) and during the
+        # 5-minute window (what to subtract from the meter). See budget.py for the factors per line.
+        phases_now = budget.count_phases(charger_now, budget.ACTIVE_NOW_AMPS)
+        phases_avg = budget.count_phases(charger_avg, budget.ACTIVE_AVG_AMPS)
+        ic("Phases now / in average", phases_now, phases_avg, "ActivePhases", zpdata.get("ActivePhases"))
+
+        charging_budget_amps, base_loads, modes = budget.charging_budget(
+            house, charger_avg, phases_avg, phases_now, config)
+        ic("Base loads", base_loads, "budgeted for phases", modes)
         ic("Calculated amps before sanitizing", charging_budget_amps)
-        
-        charging_budget_amps = min(POWER_MAX_AMPS, charging_budget_amps)
-        charging_budget_amps = max(POWER_MIN_AMPS, charging_budget_amps)
+
+        # Log-only auto-detection of how much each line moves per charger amp (compare with config.yaml)
+        recent = {line: tsdb.avg_measurement("tibber", f"current{line}", minutes=1) for line in budget.LINES}
+        factors = observer.observe(recent, max(charger_now), phases_now)
+        if factors:
+            ic("Observed line factors (amps per charger amp)", phases_now, factors)
+
+        charging_budget_amps = budget.sanitize(charging_budget_amps, POWER_MIN_AMPS, POWER_MAX_AMPS)
 
         ic("Adjusting amps to budget", charging_budget_amps)
         ic(zaptec.charger_set_amps(config["zaptec-charger-id"], zpauth, charging_budget_amps))
