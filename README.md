@@ -35,6 +35,13 @@ Fill in `config.yaml` (see above), then run:
 
     ./install.sh
 
-This creates the `.venv` virtualenv, installs `requirements.txt`, and installs, enables and (re)starts the two systemd services from `systemd/`. The unit files assume the repo is at `/home/magne/src/zgolb` and run as user `magne`; edit them if that differs. Re-run it after upgrading Python or when requirements.txt or the unit files change. For code-only changes: `git pull`, `python3 -m unittest test_budget`, then `sudo systemctl restart zgolb-charger-control zgolb-ts-extractor`.
+This creates the `.venv` virtualenv, installs `requirements.txt`, and installs, enables and (re)starts the two systemd services from `systemd/`. The unit files assume the repo is at `/home/magne/src/zgolb` and run as user `magne`; edit them if that differs. Re-run it after upgrading Python or when requirements.txt or the unit files change. For code-only changes: `git pull`, `.venv/bin/python -m unittest test_budget test_retry`, then `sudo systemctl restart zgolb-charger-control zgolb-ts-extractor`.
+
+## When something fails
+
+- InfluxDB Cloud answers 503 about once a day. `retry.py` retries 429/5xx and dropped connections after 1 and 3 seconds. Timeouts and other errors are not retried.
+- Any other error ends the script, and systemd restarts it after 15 seconds. The charger keeps its last setpoint meanwhile.
+- ts-extractor quits at once on any error, including Tibber closing the connection for a server restart, and quits if no meter data has arrived for 180 seconds.
+- charger-control logs the full Zaptec response at startup and then only the fields that changed.
 
 Logs: `journalctl -u zgolb-ts-extractor -f` / `journalctl -u zgolb-charger-control -f`

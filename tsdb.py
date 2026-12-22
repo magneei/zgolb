@@ -1,6 +1,7 @@
 import yaml
 from icecream import ic
 import influxdb_client, os, time
+import retry
 from influxdb_client import InfluxDBClient, Point, WritePrecision
 from influxdb_client.client.write_api import SYNCHRONOUS
 
@@ -19,7 +20,7 @@ def insert_ts(measurement, field, value):
         Point(measurement)
         .field(field, value)
     )
-    write_api.write(bucket="zgolb", org="charge", record=point)
+    retry.call(lambda: write_api.write(bucket="zgolb", org="charge", record=point))
 
 def avg_measurement(measurement, field, minutes=5):
     query_api = client.query_api()
@@ -29,7 +30,7 @@ def avg_measurement(measurement, field, minutes=5):
     |> filter(fn: (r) => r._measurement == "{measurement}")
     |> filter(fn: (r) => r._field == "{field}")
     |> mean()"""
-    tables = query_api.query(query, org="charge")
+    tables = retry.call(lambda: query_api.query(query, org="charge"))
 
     avg = None
 

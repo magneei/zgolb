@@ -15,6 +15,7 @@ with open("config.yaml") as f:
 
 zpauth = zaptec.auth(config["zaptec-user"], config["zaptec-password"])
 observer = budget.StepObserver()
+last_zpdata = {}
 
 while True:
     avg_power = tsdb.avg_measurement("tibber", "power")
@@ -27,8 +28,10 @@ while True:
 
     zpdata = zaptec.charger_info(config["zaptec-charger-id"], zpauth) or {}
     
-    # Log raw API response to see all available fields
-    ic("Full Zaptec response:", zpdata)
+    # Log the raw API response: all fields the first time, then only those that changed
+    changed = {k: v for k, v in zpdata.items() if last_zpdata.get(k) != v}
+    ic("Zaptec response, new or changed fields", changed)
+    last_zpdata = zpdata
     
     # Log all relevant charging data
     for field in [

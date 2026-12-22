@@ -6,10 +6,9 @@ import aiohttp
 import tsdb
 from icecream import ic
 from time import sleep
-from websockets.exceptions import ConnectionClosedError
 import watchdog
-import sys
 import os
+import traceback
 
 # Constants
 WATCHDOG_TIMER = 180
@@ -77,9 +76,12 @@ def main():
 while True:
     try:
         main()
-    except ConnectionClosedError:
-        ic("Received connectionClosedError, quitting")
-        sys.exit(1)
-        ic("exit failed")
+    except BaseException:
+        # Any error, including Tibber closing the connection for a server restart. Kill the process at
+        # once so systemd restarts it with a fresh connection: a normal exit would wait for the watchdog's
+        # Timer thread, which lost about 3 minutes of meter data each time.
+        traceback.print_exc()
+        ic("Lost the data stream, quitting")
+        os._exit(1)
 
     sleep(10)
