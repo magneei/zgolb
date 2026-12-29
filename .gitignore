@@ -1,4 +1,5 @@
 config.yaml
+config-local.yaml
 *.db
 *.ipynb
 .ipynb_checkpoints/

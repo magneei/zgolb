@@ -1,0 +1,16 @@
+# Copy to config-local.yaml in the repo folder (not in git) and fill in
+mqtt-host: localhost
+mqtt-port: 1883
+mqtt-user: zgolb
+mqtt-password: change-me
+# The mqtt_topic from the Pulse's setup page
+pulse-topic: tibber-pulse-DEVICEID/publish
+
+current-threshold: 25
+single-phase-lines: [L1, L2]
+two-phase-shared-line: L2
+
+# Optional while testing: without these only the meter is logged. Used for reading only.
+# zaptec-user: user
+# zaptec-password: password
+# zaptec-charger-id: id

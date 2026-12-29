@@ -44,4 +44,23 @@ This creates the `.venv` virtualenv, installs `requirements.txt`, and installs, 
 - ts-extractor quits at once on any error, including Tibber closing the connection for a server restart, and quits if no meter data has arrived for 180 seconds.
 - charger-control logs the full Zaptec response at startup and then only the fields that changed.
 
+## Local version (in progress, log only)
+
+`local-monitor.py` reads the Tibber Pulse directly through a local MQTT broker, without Tibber's cloud or InfluxDB. It logs what it would set next to what the charger has. **It never changes the charger**; charger-control stays in control.
+
+- `pulse.py` decodes the Pulse's messages (Aidon, Kaifa and Kamstrup, via [amshan](https://github.com/toreamun/amshan)).
+- `decision.py` keeps the 5-minute averages in memory and uses the same `budget.py`. Readings that cannot be right are dropped, for example L2 = 0 while L1 and L3 are loaded, which some meters send on IT grids. No usable readings for 5 minutes gives 6 A.
+- `local/` has the requirements, example config, systemd unit and a Mosquitto example that forwards everything to Tibber, so the Tibber app and charger-control keep working.
+
+Needs Python 3.12 or newer and Mosquitto. Setup:
+
+    python3 -m venv .venv && .venv/bin/pip install -r local/requirements.txt
+    cp local/config-local-example.yaml config-local.yaml   # fill in, not in git
+    .venv/bin/python -m unittest test_budget test_local
+    .venv/bin/python local-monitor.py
+
+Do not run `install.sh` for this: it installs the services that control the charger.
+
+Replayed with cabin readings from 26.-29.12.2026 (4319 minutes): within 1 A of the setpoint charger-control had within the same minute 97 % of the time, 98 % while charging. Not yet tested with the cabin's own Pulse.
+
 Logs: `journalctl -u zgolb-ts-extractor -f` / `journalctl -u zgolb-charger-control -f`
