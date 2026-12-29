@@ -21,7 +21,8 @@ CYCLE_SECONDS = 60
 
 
 def log(*parts):
-    print(*parts, flush=True)
+    # One write per line: the MQTT thread logs too
+    print(" ".join(map(str, parts)) + "\n", end="", flush=True)
 
 
 def amps(values):

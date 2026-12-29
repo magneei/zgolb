@@ -144,7 +144,7 @@ if [ -n "${NEW_PW:-}" ]; then
     chown "$OWNER:$OWNER" "$REPO/config-local.yaml"; chmod 600 "$REPO/config-local.yaml"
     umask 022
 fi
-chown root:mosquitto "$PASSWD"; chmod 640 "$PASSWD"
+chown mosquitto:mosquitto "$PASSWD"; chmod 600 "$PASSWD"
 
 cat > "$CONF" <<EOF
 # ZGoLB: the Pulse logs in from the cabin network, ZGoLB from localhost
