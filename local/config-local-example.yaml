@@ -3,8 +3,8 @@ mqtt-host: localhost
 mqtt-port: 1883
 mqtt-user: zgolb
 mqtt-password: change-me
-# The mqtt_topic from the Pulse's setup page
-pulse-topic: tibber-pulse-DEVICEID/publish
+# The mqtt_topic from the Pulse's setup page. + matches any device id
+pulse-topic: "+/publish"
 
 current-threshold: 25
 single-phase-lines: [L1, L2]

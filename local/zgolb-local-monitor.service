@@ -11,6 +11,9 @@ ExecStart=/home/magne/src/zgolb/.venv/bin/python local-monitor.py
 Environment=PYTHONUNBUFFERED=1
 Restart=always
 RestartSec=15
+# The music on tomlegi goes first
+Nice=10
+MemoryMax=200M
 
 [Install]
 WantedBy=multi-user.target
