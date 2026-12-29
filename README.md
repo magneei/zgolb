@@ -69,7 +69,7 @@ Runs the same `charger-control.py` as on rational, unmodified, against an Influx
 - `local/local_only.py` stops both programs if `influx-url` is not on this machine, so they never write to the database rational uses. Without `influx-url`, `tsdb.py` uses InfluxDB Cloud as before.
 - InfluxDB listens on localhost only, is limited to 300 MB of memory and keeps all readings, about 130 MB a year. Nightly Debian updates do not cover it: run the script again to update it.
 
-`sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh` installs or updates it, `--undo` removes it but keeps the readings. The settings are in `/etc/zgolb/config.yaml` (the services start in that folder, so the code still just opens `config.yaml`). Fill in the Zaptec lines there after the first run and run it again.
+`sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh` installs or updates it, `--undo` removes it but keeps the readings. The services run as the system user `zgolb` with the code in `/opt/zgolb`. The settings are in `/etc/zgolb/config.yaml`, which only root and that user can read (the services start in that folder, so the code still just opens `config.yaml`). Fill in the Zaptec lines there after the first run and run it again.
 
 If InfluxDB stops, charger-control stops too and the charger keeps its last limit, as on rational. Decide what to do about that before tomlegi takes control.
 

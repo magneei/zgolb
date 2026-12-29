@@ -5,12 +5,11 @@ Safe to run again: it only does what is missing. Prints no secrets.
 
 import json
 import os
-import pwd
 import re
 import secrets
 import urllib.request
 
-REPO, CONFIG, ADMIN, API, OWNER = (os.environ[name] for name in ("REPO", "CONFIG", "ADMIN", "API", "OWNER"))
+APP, MQTT_CONF, CONFIG, ADMIN, API = (os.environ[name] for name in ("APP", "MQTT_CONF", "CONFIG", "ADMIN", "API"))
 
 
 def call(path, body=None, token=None):
@@ -22,13 +21,11 @@ def call(path, body=None, token=None):
         return json.load(response)
 
 
-def write(path, text, gid=0, mode=0o600):
+def write(path, text):
     temporary = path + ".new"
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(text)
-    os.chown(temporary, 0, gid)
-    os.chmod(temporary, mode)
     os.replace(temporary, path)
 
 
@@ -53,13 +50,12 @@ else:
         "orgID": bucket["orgID"], "description": "zgolb",
         "permissions": [{"action": action, "resource": resource} for action in ("read", "write")],
     }, admin)["token"]
-    with open(f"{REPO}/config-local.yaml") as f:
+    with open(MQTT_CONF) as f:
         password = re.search(r"^mqtt-password: *(\S+)", f.read(), re.M).group(1).strip("\"'")
-    with open(f"{REPO}/local/config-shadow-example.yaml") as f:
+    with open(f"{APP}/local/config-shadow-example.yaml") as f:
         text = f.read()
     for name, value in (("influx-token", token), ("mqtt-password", password)):
         assert text.count(f"\n{name}: change-me\n") == 1, name
         text = text.replace(f"\n{name}: change-me\n", f"\n{name}: {json.dumps(value)}\n")
-    # Only root can change it, and the services, which run as OWNER, can read it
-    write(CONFIG, text, pwd.getpwnam(OWNER).pw_gid, 0o640)
+    write(CONFIG, text)  # root only: the installer lets the services read it
     print(f"{CONFIG}: created with a token for this bucket only")

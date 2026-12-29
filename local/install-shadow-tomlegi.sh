@@ -8,9 +8,11 @@
 #   sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh --undo     remove everything it added, but keep
 #                                                                    the readings in /var/lib/influxdb
 set -euo pipefail
+umask 022   # the zgolb user must be able to read the code
 
-OWNER=magne
-REPO=/home/$OWNER/src/zgolb
+SERVICE_USER=zgolb              # system user that only runs these services
+APP=/opt/zgolb                  # the code they run, owned by root
+MQTT_CONF=/home/magne/src/zgolb/config-local.yaml   # from install-tomlegi.sh: the login to the MQTT broker
 CONFIG=/etc/zgolb/config.yaml
 STATE=/var/lib/zgolb-shadow
 # InfluxData Package Signing Key, fingerprint 24C975CBA61A024EE1B631787C3D57159FC2F927
@@ -43,7 +45,6 @@ for p in apt apt-get aptitude dpkg; do
     ! pgrep -x "$p" >/dev/null || die "$p is running. Try again later."
 done
 
-as_owner() { runuser -u "$OWNER" -- env HOME="/home/$OWNER" "$@"; }
 APT=(apt-get -o DPkg::Lock::Timeout=60 -y)
 
 if [ "$MODE" = undo ]; then
@@ -56,29 +57,38 @@ if [ "$MODE" = undo ]; then
         rmdir "$(dirname "$DROPIN")" 2>/dev/null || true
     fi
     systemctl daemon-reload
-    rm -rf "$STATE"
+    [ ! -e "$CONFIG" ] || { chown root:root "$CONFIG"; chmod 600 "$CONFIG"; }
+    ! id "$SERVICE_USER" >/dev/null 2>&1 || userdel "$SERVICE_USER"
+    rm -rf "$STATE" "$APP"
     echo "Done. Left in place: the readings in /var/lib/influxdb with their login $ADMIN, and $CONFIG."
     exit 0
 fi
 
 # --- checks ---
 systemctl is-active --quiet mosquitto || die "mosquitto is not running. Run install-tomlegi.sh first."
-[ -s "$REPO/config-local.yaml" ] || die "$REPO/config-local.yaml is missing. Run install-tomlegi.sh first."
-[ -s "$REPO/local/shadow.py" ] || die "$REPO is too old: git -C $REPO pull"
+[ -s "$MQTT_CONF" ] || die "$MQTT_CONF is missing. Run install-tomlegi.sh first."
 if ss -tlnH | awk '{print $4}' | grep -q ':8086$' && ! systemctl is-active --quiet influxdb; then
     die "Something else listens on port 8086."
 fi
 [ "$(df --output=avail -BM /var/lib | tail -1 | tr -dc 0-9)" -ge 3000 ] || die "Less than 3 GB free disk."
 
 # --- code and tests, before anything is installed ---
-as_owner "$REPO/.venv/bin/pip" install -q --no-cache-dir -r "$REPO/local/requirements.txt"
-(cd "$REPO" && as_owner .venv/bin/python -m unittest test_budget test_retry test_local test_shadow) ||
+id "$SERVICE_USER" >/dev/null 2>&1 ||
+    useradd --system --user-group --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin "$SERVICE_USER"
+if [ -d "$APP/.git" ]; then
+    git -C "$APP" pull -q --ff-only
+else
+    git clone -q https://github.com/magneei/zgolb "$APP"
+fi
+[ -x "$APP/.venv/bin/python" ] || python3 -m venv "$APP/.venv"
+"$APP/.venv/bin/pip" install -q --no-cache-dir -r "$APP/local/requirements.txt"
+(cd "$APP" && runuser -u "$SERVICE_USER" -- env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest test_budget test_retry test_local test_shadow) ||
     die "The tests failed. Nothing was installed."
 
 # --- InfluxDB from InfluxData's repository, and nothing else from it ---
 install -d -m 755 "$STATE" /etc/apt/keyrings /etc/influxdb "$(dirname "$CONFIG")" "$(dirname "$DROPIN")"
 dpkg-query -W -f '${Status}' influxdb2 2>/dev/null | grep -q "install ok installed" || touch "$STATE/added-influxdb2"
-install -m 644 "$REPO/local/influxdata-archive.asc" "$KEYRING"
+install -m 644 "$APP/local/influxdata-archive.asc" "$KEYRING"
 echo "deb [arch=amd64 signed-by=$KEYRING] https://repos.influxdata.com/debian stable main" > "$LIST"
 cat > "$PIN" <<EOF
 Package: *
@@ -121,10 +131,13 @@ curl -sf --max-time 2 "$API/ready" >/dev/null || die "InfluxDB did not start: jo
     systemctl disable --now influxdb; die "InfluxDB listened on more than localhost, so it was stopped."; }
 
 # --- database, tokens and config.yaml. Nothing secret is printed or passed as an argument ---
-REPO=$REPO CONFIG=$CONFIG ADMIN=$ADMIN API=$API OWNER=$OWNER "$REPO/.venv/bin/python" -I "$REPO/local/setup_influx.py"
+APP=$APP MQTT_CONF=$MQTT_CONF CONFIG=$CONFIG ADMIN=$ADMIN API=$API "$APP/.venv/bin/python" -I "$APP/local/setup_influx.py"
+# Only root can change it, and only root and the services can read it
+chown "root:$SERVICE_USER" "$CONFIG"
+chmod 640 "$CONFIG"
 
 # --- services ---
-for u in "${UNITS[@]}"; do install -m 644 "$REPO/local/$u.service" "/etc/systemd/system/$u.service"; done
+for u in "${UNITS[@]}"; do install -m 644 "$APP/local/$u.service" "/etc/systemd/system/$u.service"; done
 systemctl daemon-reload
 systemctl enable zgolb-pulse-extractor
 systemctl restart zgolb-pulse-extractor
