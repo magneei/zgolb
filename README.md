@@ -58,6 +58,19 @@ Needs Debian 13 (Python 3.12 or newer). On tomlegi:
 
 Do not run `install.sh` for this: it installs the services that control the charger.
 
-Replayed with cabin readings from 26.-29.12.2026 (4319 minutes): within 1 A of the setpoint charger-control had within the same minute 97 % of the time, 98 % while charging. Not yet tested with the cabin's own Pulse.
+Replayed with cabin readings from 26.-29.12.2026 (4319 minutes): within 1 A of the setpoint charger-control had within the same minute 97 % of the time, 98 % while charging. It has read the cabin's own Pulse since 29.12.2026.
+
+## Shadow mode on tomlegi (original code, local InfluxDB)
+
+Runs the same `charger-control.py` as on rational, unmodified, against an InfluxDB 2 on the same machine. It calculates and logs, but **cannot change the charger**.
+
+- `local/pulse-extractor.py` replaces `ts-extractor.py`: Pulse -> local MQTT -> InfluxDB, with the same field names.
+- `local/shadow.py` starts `charger-control.py` with the call that sets the current replaced by a log line, and refuses every HTTP request that is not a GET or the Zaptec login. It stores `shadow/setpoint` next to `shadow/charger_limit`, the limit the charger actually has.
+- `local/local_only.py` stops both programs if `influx-url` is not on this machine, so they never write to the database rational uses. Without `influx-url`, `tsdb.py` uses InfluxDB Cloud as before.
+- InfluxDB listens on localhost only, is limited to 300 MB of memory and keeps all readings, about 130 MB a year. Nightly Debian updates do not cover it: run the script again to update it.
+
+`sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh` installs or updates it, `--undo` removes it but keeps the readings. The settings are in `/etc/zgolb/config.yaml` (the services start in that folder, so the code still just opens `config.yaml`). Fill in the Zaptec lines there after the first run and run it again.
+
+If InfluxDB stops, charger-control stops too and the charger keeps its last limit, as on rational. Decide what to do about that before tomlegi takes control.
 
 Logs: `journalctl -u zgolb-ts-extractor -f` / `journalctl -u zgolb-charger-control -f`

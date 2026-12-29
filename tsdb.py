@@ -10,7 +10,7 @@ with open('config.yaml') as f:
 
 token = config['influx-token']
 org = "charge"
-url = "https://westeurope-1.azure.cloud2.influxdata.com"
+url = config.get('influx-url', "https://westeurope-1.azure.cloud2.influxdata.com")
 
 client = influxdb_client.InfluxDBClient(url=url, token=token, org=org)
 write_api = client.write_api(write_options=SYNCHRONOUS)

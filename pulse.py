@@ -61,18 +61,24 @@ class PulseReader:
     def __init__(self):
         self.decoder = AutoDecoder()
 
-    def read(self, payload):
-        """Return the current readings in an MQTT message, oldest first: [{"L1": .., "L2": .., "L3": ..}].
+    def decode(self, payload):
+        """Return amshan's values for each valid meter frame in an MQTT message, oldest first.
 
-        A line the meter does not report is None. Messages without currents (list 1 frames with only
-        power, status text) and frames with a bad checksum give no reading. Raises ValueError or
-        IndexError for a malformed envelope."""
-        readings = []
+        Status text and frames with a bad checksum give nothing. Raises ValueError or IndexError for a
+        malformed envelope."""
+        frames = []
         for data in _frame_data(bytes(payload)):
             for frame in HdlcFrameReader(use_octet_stuffing=False).read(data):
                 if not frame.is_valid or not frame.payload:
                     continue
-                values = self.decoder.decode_message(frame) or {}
-                if any(f"current_{line.lower()}" in values for line in LINES):
-                    readings.append({line: values.get(f"current_{line.lower()}") for line in LINES})
-        return readings
+                frames.append(self.decoder.decode_message(frame) or {})
+        return frames
+
+    def read(self, payload):
+        """Return the current readings in an MQTT message, oldest first: [{"L1": .., "L2": .., "L3": ..}].
+
+        A line the meter does not report is None. Frames without currents (list 1, only power) give no
+        reading."""
+        return [{line: values.get(f"current_{line.lower()}") for line in LINES}
+                for values in self.decode(payload)
+                if any(f"current_{line.lower()}" in values for line in LINES)]

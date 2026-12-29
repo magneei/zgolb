@@ -1,0 +1,18 @@
+# /etc/zgolb/config.yaml on tomlegi: shadow mode with the InfluxDB on this machine. Holds tokens.
+# install-shadow-tomlegi.sh fills in the two "change-me". Fill in the three zaptec lines yourself.
+influx-url: http://127.0.0.1:8086
+influx-token: change-me
+mqtt-host: localhost
+mqtt-port: 1883
+mqtt-user: zgolb
+mqtt-password: change-me
+pulse-topic: "+/publish"
+
+zaptec-user: "fill-in"
+zaptec-password: "fill-in"
+zaptec-charger-id: "fill-in"
+
+# The same values as on rational
+current-threshold: 25
+single-phase-lines: [L1, L2]
+two-phase-shared-line: L2

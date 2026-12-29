@@ -4,6 +4,12 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 
+if [ "$(hostname)" = tomlegi ]; then
+    echo "STOP: this installs the services that control the charger, and rational does that." >&2
+    echo "tomlegi only runs shadow mode: local/install-shadow-tomlegi.sh" >&2
+    exit 1
+fi
+
 if [ ! -f config.yaml ]; then
     echo "config.yaml missing - copy config-example.yaml and fill in real values first" >&2
     exit 1

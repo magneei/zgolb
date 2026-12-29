@@ -1,0 +1,20 @@
+[Unit]
+Description=ZGoLB Tibber Pulse -> local InfluxDB
+Wants=network-online.target
+After=network-online.target influxdb.service mosquitto.service
+
+[Service]
+Type=simple
+User=magne
+# config.yaml is read from here
+WorkingDirectory=/etc/zgolb
+ExecStart=/home/magne/src/zgolb/.venv/bin/python /home/magne/src/zgolb/local/pulse-extractor.py
+Environment=PYTHONUNBUFFERED=1 NO_COLOR=1
+Restart=always
+RestartSec=15
+# The music and the remote access on tomlegi go first
+Nice=10
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target
