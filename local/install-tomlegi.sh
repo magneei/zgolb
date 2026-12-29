@@ -7,6 +7,8 @@
 #   sudo bash ~/setup/zgolb/install-tomlegi.sh --bridge DEVICEID HOST
 #                                                          forward the Pulse to Tibber. Needs CA.ca, Cert.crt
 #                                                          and Priv.key from the Pulse in /etc/mosquitto/tibber
+#   sudo bash ~/setup/zgolb/install-tomlegi.sh --check HOST
+#                                                          test the three files against Tibber, changes nothing
 #   sudo bash ~/setup/zgolb/install-tomlegi.sh --undo      remove everything it added
 set -euo pipefail
 
@@ -22,7 +24,7 @@ CERTS=/etc/mosquitto/tibber
 DROPIN=/etc/systemd/system/mosquitto.service.d/zgolb.conf
 UNIT=/etc/systemd/system/zgolb-local-monitor.service
 
-usage() { sed -n '6,10p' "$0" | sed 's/^# *//'; }
+usage() { sed -n '6,12p' "$0" | sed 's/^# *//'; }
 die() { echo "STOP: $*" >&2; exit 1; }
 
 MODE=install
@@ -30,6 +32,7 @@ case "${1:-}" in
     "") [ $# -eq 0 ] || { usage; exit 2; } ;;
     --undo) [ $# -eq 1 ] || { usage; exit 2; }; MODE=undo ;;
     --bridge) [ $# -eq 3 ] || { usage; exit 2; }; MODE=bridge; DEVICE=$2; HOST=$3 ;;
+    --check) [ $# -eq 2 ] || { usage; exit 2; }; MODE=check; HOST=$2 ;;
     --help) usage; exit 0 ;;
     *) usage; exit 2 ;;
 esac
@@ -54,6 +57,30 @@ restart_broker() {
     systemctl is-active --quiet mosquitto || die "mosquitto did not start: journalctl -u mosquitto -n 30"
 }
 
+# Everything that can be tested without logging in as the Pulse. Prints no secrets.
+check_certs() {
+    local f out
+    [[ $HOST =~ ^[a-z0-9.-]+\.amazonaws\.com$ ]] || die "HOST is mqtt_url from the Pulse, without port."
+    for f in CA.ca Cert.crt Priv.key; do [ -s "$CERTS/$f" ] || die "$CERTS/$f is missing or empty."; done
+    openssl x509 -in "$CERTS/CA.ca" -noout 2>/dev/null || die "CA.ca is not a complete certificate."
+    openssl x509 -in "$CERTS/Cert.crt" -noout -checkend 0 >/dev/null 2>&1 || die "Cert.crt is not a complete, valid certificate."
+    openssl pkey -in "$CERTS/Priv.key" -passin pass: -noout 2>/dev/null || die "Priv.key is not a complete private key."
+    [ "$(openssl x509 -in "$CERTS/Cert.crt" -noout -pubkey)" = "$(openssl pkey -in "$CERTS/Priv.key" -pubout 2>/dev/null)" ] ||
+        die "Cert.crt and Priv.key do not belong together."
+    # TLS only, no MQTT login, so it does not disconnect the Pulse
+    out=$(timeout 20 openssl s_client -connect "$HOST:8883" -servername "$HOST" -verify_hostname "$HOST" -tls1_2 \
+        -verify_return_error -no-CApath -no-CAstore -CAfile "$CERTS/CA.ca" -cert "$CERTS/Cert.crt" \
+        -key "$CERTS/Priv.key" </dev/null 2>&1) && grep -q "Verify return code: 0 (ok)" <<<"$out" ||
+        die "The TLS connection to $HOST failed: $(grep -iE 'error|alert|errno' <<<"$out" | head -3)"
+    echo "OK: the files are complete, Cert.crt and Priv.key belong together, and CA.ca matches $HOST."
+    echo "Not tested: whether Tibber accepts the login. That shows when the bridge connects."
+}
+
+if [ "$MODE" = check ]; then
+    check_certs
+    exit 0
+fi
+
 if [ "$MODE" = undo ]; then
     systemctl disable --now zgolb-local-monitor 2>/dev/null || true
     rm -f "$UNIT" "$CONF" "$BRIDGE" "$PASSWD" "$PULSE_PW" "$DROPIN"
@@ -73,8 +100,7 @@ fi
 if [ "$MODE" = bridge ]; then
     [ -f "$CONF" ] || die "Install first, without --bridge."
     [[ $DEVICE =~ ^[A-Za-z0-9-]+$ && $DEVICE != tibber-pulse-* ]] || die "DEVICEID is the part after tibber-pulse- in mqtt_topic."
-    [[ $HOST =~ ^[a-z0-9.-]+\.amazonaws\.com$ ]] || die "HOST is mqtt_url from the Pulse, without port."
-    for f in CA.ca Cert.crt Priv.key; do [ -s "$CERTS/$f" ] || die "$CERTS/$f is missing."; done
+    check_certs
     chown -R root:mosquitto "$CERTS"; chmod 750 "$CERTS"; chmod 640 "$CERTS"/*
     # Tibber allows one connection per device id: nothing else may use the same certificate.
     cat > "$BRIDGE" <<EOF
@@ -90,7 +116,8 @@ cleansession true
 try_private false
 notifications false
 restart_timeout 5 60
-topic tibber-pulse-$DEVICE/publish out 1
+# The Pulse sends on tibber-pulse-ID/publish here, and Tibber gets it on the topic it gave the Pulse
+topic publish out 1 tibber-pulse-$DEVICE/ \$aws/rules/push_to_kinesis/tibber-pulse-$DEVICE/
 topic tibber-pulse-$DEVICE/receive in 1
 EOF
     restart_broker

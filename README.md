@@ -50,7 +50,7 @@ This creates the `.venv` virtualenv, installs `requirements.txt`, and installs, 
 
 - `pulse.py` decodes the Pulse's messages (Aidon, Kaifa and Kamstrup, via [amshan](https://github.com/toreamun/amshan)).
 - `decision.py` keeps the 5-minute averages in memory and uses the same `budget.py`. Readings that cannot be right are dropped, for example L2 = 0 while L1 and L3 are loaded, which some meters send on IT grids. No usable readings for 5 minutes gives 6 A.
-- `local/` has the requirements, example config, systemd unit and `install-tomlegi.sh`, which sets up everything on tomlegi: Mosquitto (on localhost and the cabin network only), the virtualenv, random passwords and the service. `--bridge` forwards the Pulse to Tibber, so the Tibber app and charger-control keep working. `--undo` removes it all.
+- `local/` has the requirements, example config, systemd unit and `install-tomlegi.sh`, which sets up everything on tomlegi: Mosquitto (on localhost and the cabin network only), the virtualenv, random passwords and the service. `--bridge` forwards the Pulse to Tibber, so the Tibber app and charger-control keep working. `--check` tests the certificate files from the Pulse without changing anything. `--undo` removes it all.
 
 Needs Debian 13 (Python 3.12 or newer). On tomlegi:
 
