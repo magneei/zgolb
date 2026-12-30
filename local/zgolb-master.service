@@ -1,0 +1,28 @@
+[Unit]
+Description=ZGoLB charger-control, in control of the charger
+Wants=network-online.target
+After=network-online.target influxdb.service mosquitto.service
+# Never both at the same time
+Conflicts=zgolb-shadow.service
+
+[Service]
+Type=simple
+User=zgolb
+Group=zgolb
+# config.yaml is read from here
+WorkingDirectory=/etc/zgolb
+ExecStart=/opt/zgolb/.venv/bin/python /opt/zgolb/local/master.py
+Environment=PYTHONUNBUFFERED=1 NO_COLOR=1 PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=15
+# The status for the watchdog, kept when the service stops
+RuntimeDirectory=zgolb
+RuntimeDirectoryPreserve=yes
+MemoryMax=200M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

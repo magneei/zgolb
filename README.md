@@ -35,7 +35,7 @@ Fill in `config.yaml` (see above), then run:
 
     ./install.sh
 
-This creates the `.venv` virtualenv, installs `requirements.txt`, and installs, enables and (re)starts the two systemd services from `systemd/`. The unit files assume the repo is at `/home/magne/src/zgolb` and run as user `magne`; edit them if that differs. Re-run it after upgrading Python or when requirements.txt or the unit files change. For code-only changes: `git pull`, `.venv/bin/python -m unittest test_budget test_retry`, then `sudo systemctl restart zgolb-charger-control zgolb-ts-extractor`.
+This creates the `.venv` virtualenv, installs `requirements.txt`, and installs, enables and (re)starts the two systemd services from `systemd/`. The unit files assume the repo is at `/home/magne/src/zgolb` and run as user `magne`; edit them if that differs. Re-run it after upgrading Python or when requirements.txt or the unit files change. For code-only changes: `git pull`, `.venv/bin/python -m unittest test_budget test_retry test_master`, then `sudo systemctl restart zgolb-charger-control zgolb-ts-extractor`.
 
 ## When something fails
 
@@ -71,6 +71,21 @@ Runs the same `charger-control.py` as on rational, unmodified, against an Influx
 
 `sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh` installs or updates it, `--undo` removes it but keeps the readings. The services run as the system user `zgolb` with the code in `/opt/zgolb`. The settings are in `/etc/zgolb/config.yaml`, which only root and that user can read (the services start in that folder, so the code still just opens `config.yaml`). Fill in the Zaptec lines there after the first run and run it again.
 
-If InfluxDB stops, charger-control stops too and the charger keeps its last limit, as on rational. Decide what to do about that before tomlegi takes control.
+If InfluxDB stops, charger-control stops too and the charger keeps its last limit.
+
+## Master and standby
+
+tomlegi can control the charger with rational as standby. Both run the same unmodified `charger-control.py` every minute; only what happens to the calculated limit differs.
+
+- `local/master.py` on tomlegi sets the limit. When Zaptec has accepted it, a background thread writes `master/setpoint` to the database rational reads (InfluxDB Cloud), and `/run/zgolb/status.json` for the machine's own watchdog. A failed report never stops or delays the control.
+- `standby.py` on rational sends the limit to the charger only if there has been no `master/setpoint` for 5 minutes. When the reports are back, it steps back in its next round. Without any reports it does the same as `charger-control.py` alone. With `ha-webhook` in `config.yaml` it also reports to Home Assistant.
+- If tomlegi or the cabin's internet is down, rational gets no meter readings either, since the Pulse goes through tomlegi. The limit then becomes 6 A.
+- If only tomlegi's ZGoLB or its InfluxDB stops, rational still gets readings and balances as usual.
+
+Start `standby.py` on rational first, and then, on tomlegi, with `cloud-url` and `cloud-token` in `/etc/zgolb/config.yaml`:
+
+    sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh --master
+
+`--shadow` gives the control back to rational.
 
 Logs: `journalctl -u zgolb-ts-extractor -f` / `journalctl -u zgolb-charger-control -f`

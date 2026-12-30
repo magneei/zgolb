@@ -1,10 +1,16 @@
 #!/usr/bin/env bash
 # 29.12.2026: ZGoLB in shadow mode on tomlegi: the original charger-control.py with a local InfluxDB 2.
-# It calculates and logs what it would set. local/shadow.py blocks everything that changes the charger;
-# ZGoLB on rational stays in control. Needs install-tomlegi.sh (the MQTT broker) first.
+# It calculates and logs what it would set. local/shadow.py blocks everything that changes the charger.
+# 30.12.2026: --master puts tomlegi in control of the charger. ZGoLB on rational must run standby.py first:
+# it steps back while tomlegi reports, and takes over when the reports stop.
+# Needs install-tomlegi.sh (the MQTT broker) first.
 # It does not touch the Pulse, the bridge to Tibber, Tailscale, NetworkManager or the firewall.
 #
-#   sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh            install or update (also InfluxDB)
+#   sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh            install or update (also InfluxDB),
+#                                                                    keeps shadow mode or control as it is
+#   sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh --master   update, and take control of the charger
+#   sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh --shadow   update, and give up the control: rational
+#                                                                    takes over after about 5 minutes
 #   sudo bash ~/src/zgolb/local/install-shadow-tomlegi.sh --undo     remove everything it added, but keep
 #                                                                    the readings in /var/lib/influxdb
 set -euo pipefail
@@ -22,16 +28,16 @@ PIN=/etc/apt/preferences.d/influxdata
 INFLUX_CONF=/etc/influxdb/config.toml
 ADMIN=/etc/influxdb/zgolb-admin.json               # root only: InfluxDB's admin login
 DROPIN=/etc/systemd/system/influxdb.service.d/zgolb.conf
-UNITS=(zgolb-pulse-extractor zgolb-shadow)
+UNITS=(zgolb-pulse-extractor zgolb-shadow zgolb-master)
 API=http://127.0.0.1:8086
 
-usage() { sed -n '7,9p' "$0" | sed 's/^# *//'; }
+usage() { sed -n '9,15p' "$0" | sed 's/^# *//'; }
 die() { echo "STOP: $*" >&2; exit 1; }
 
 MODE=install
 case "${1:-}" in
     "") [ $# -eq 0 ] || { usage; exit 2; } ;;
-    --undo) [ $# -eq 1 ] || { usage; exit 2; }; MODE=undo ;;
+    --undo|--master|--shadow) [ $# -eq 1 ] || { usage; exit 2; }; MODE=${1#--} ;;
     --help) usage; exit 0 ;;
     *) usage; exit 2 ;;
 esac
@@ -70,6 +76,12 @@ systemctl is-active --quiet mosquitto || die "mosquitto is not running. Run inst
 if ss -tlnH | awk '{print $4}' | grep -q ':8086$' && ! systemctl is-active --quiet influxdb; then
     die "Something else listens on port 8086."
 fi
+if [ "$MODE" = master ]; then
+    for key in cloud-url cloud-token zaptec-user zaptec-password zaptec-charger-id; do
+        grep -E "^$key: *[^ ]" "$CONFIG" 2>/dev/null | grep -qvE ': *"?(fill-in|"$)' ||
+            die "Fill in $key in $CONFIG first (sudo vim). Nothing was changed."
+    done
+fi
 [ "$(df --output=avail -BM /var/lib | tail -1 | tr -dc 0-9)" -ge 3000 ] || die "Less than 3 GB free disk."
 
 # --- code and tests, before anything is installed ---
@@ -82,7 +94,7 @@ else
 fi
 [ -x "$APP/.venv/bin/python" ] || python3 -m venv "$APP/.venv"
 "$APP/.venv/bin/pip" install -q --no-cache-dir -r "$APP/local/requirements.txt"
-(cd "$APP" && runuser -u "$SERVICE_USER" -- env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest test_budget test_retry test_local test_shadow) ||
+(cd "$APP" && runuser -u "$SERVICE_USER" -- env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest test_budget test_retry test_local test_shadow test_master) ||
     die "The tests failed. Nothing was installed."
 
 # --- InfluxDB from InfluxData's repository, and nothing else from it ---
@@ -141,14 +153,20 @@ for u in "${UNITS[@]}"; do install -m 644 "$APP/local/$u.service" "/etc/systemd/
 systemctl daemon-reload
 systemctl enable zgolb-pulse-extractor
 systemctl restart zgolb-pulse-extractor
+# Shadow mode or in control: as asked, otherwise as it was
+RUN=zgolb-shadow; OTHER=zgolb-master
+if [ "$MODE" = master ] || { [ "$MODE" = install ] && systemctl is-enabled --quiet zgolb-master 2>/dev/null; }; then
+    RUN=zgolb-master; OTHER=zgolb-shadow
+fi
 if grep -qE '^zaptec-(user|password|charger-id): *"?fill-in' "$CONFIG"; then
-    systemctl disable --now zgolb-shadow 2>/dev/null || true
+    systemctl disable --now zgolb-shadow zgolb-master 2>/dev/null || true
     echo "Readings are stored now. Shadow mode has NOT started: fill in the three zaptec lines in"
     echo "$CONFIG (sudo vim) and run this script again."
 else
-    systemctl enable zgolb-shadow
-    systemctl restart zgolb-shadow
+    systemctl disable --now "$OTHER" 2>/dev/null || true
+    systemctl enable "$RUN"
+    systemctl restart "$RUN"
 fi
 sleep 5
 for u in influxdb "${UNITS[@]}"; do echo "$u: $(systemctl is-active "$u" || true)"; done
-echo "Done. Logs: journalctl -u zgolb-shadow -f   and   journalctl -u zgolb-pulse-extractor -f"
+echo "Done. Logs: journalctl -u $RUN -f   and   journalctl -u zgolb-pulse-extractor -f"

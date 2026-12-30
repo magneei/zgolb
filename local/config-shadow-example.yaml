@@ -16,3 +16,8 @@ zaptec-charger-id: "fill-in"
 current-threshold: 25
 single-phase-lines: [L1, L2]
 two-phase-shared-line: L2
+
+# Only for --master: the database ZGoLB on rational reads. tomlegi reports there each time it has set the
+# limit, and rational takes over when the reports stop. The token should only be able to write to "zgolb"
+cloud-url: https://westeurope-1.azure.cloud2.influxdata.com
+cloud-token: "fill-in"

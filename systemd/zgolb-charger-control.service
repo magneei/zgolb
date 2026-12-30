@@ -1,5 +1,5 @@
 [Unit]
-Description=ZGoLB Zaptec charger load balancer
+Description=ZGoLB Zaptec charger load balancer, standby for tomlegi
 Wants=network-online.target
 After=network-online.target
 
@@ -7,7 +7,7 @@ After=network-online.target
 Type=simple
 User=magne
 WorkingDirectory=/home/magne/src/zgolb
-ExecStart=/home/magne/src/zgolb/.venv/bin/python charger-control.py
+ExecStart=/home/magne/src/zgolb/.venv/bin/python standby.py
 Environment=PYTHONUNBUFFERED=1
 Restart=always
 RestartSec=15
