@@ -190,6 +190,22 @@ assert len(to("zaptec")) == 3 and time.monotonic() - start < 5, wire
 """)
         self.assertIn("dropped", output)
 
+    def test_check_writes_under_another_name_and_leaves_the_charger_alone(self):
+        self.check("""
+sys.argv = ["master.py", "--check"]
+try: run("local/master.py")
+except SystemExit as stop: assert stop.code == 0
+assert wire == [("https://cloud.example/api/v2/write", "master_check ok=1")], wire
+""")
+        output = self.check("""
+sys.argv = ["master.py", "--check"]; broken.add("cloud.example")
+try: run("local/master.py")
+except SystemExit as stop: assert "STOP" in stop.code; print(stop.code)
+else: raise AssertionError
+assert to("zaptec") == []
+""")
+        self.assertIn("ConnectTimeout", output)
+
     def test_master_needs_a_way_to_tell_rational(self):
         for token in ("fill-in", '""'):
             result = self.run_python('run("local/master.py")', token)

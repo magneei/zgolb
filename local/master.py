@@ -33,16 +33,20 @@ for name in ("cloud-url", "cloud-token"):
 last_heartbeat = None
 
 
-def tell_rational(report):
-    global last_heartbeat
+def write_to_cloud(line):
     response = requests.post(
         config["cloud-url"].rstrip("/") + "/api/v2/write", params={"org": "charge", "bucket": "zgolb"},
         headers={"Authorization": f"Token {config['cloud-token']}"},
-        data=f"master setpoint={float(report['amps'])}", timeout=status.TIMEOUT, allow_redirects=False,
+        data=line, timeout=status.TIMEOUT, allow_redirects=False,
     )
     response.raise_for_status()
     if response.status_code != 204:
         raise RuntimeError("not stored")
+
+
+def tell_rational(report):
+    global last_heartbeat
+    write_to_cloud(f"master setpoint={float(report['amps'])}")
     last_heartbeat = int(time.time())
 
 
@@ -73,4 +77,13 @@ def set_amps_and_report(charger_id, auth, amps):
 zaptec.charger_set_amps = set_amps_and_report
 
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--check"]:
+        # Can the reports get through? Under another name, so rational does not step back. Changes nothing else
+        try:
+            write_to_cloud("master_check ok=1")
+        except Exception as error:
+            code = getattr(getattr(error, "response", None), "status_code", "no answer")
+            raise SystemExit(f"STOP: writing to the cloud database failed: {type(error).__name__} {code}")
+        print("The database rational reads accepts reports from tomlegi")
+        raise SystemExit(0)
     runpy.run_path(os.path.join(REPO, "charger-control.py"), run_name="__main__")

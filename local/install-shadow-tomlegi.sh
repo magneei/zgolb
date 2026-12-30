@@ -47,6 +47,12 @@ LOG=$(dirname "$(readlink -f "$0")")/install-shadow-tomlegi.log
 exec > >(tee -a "$LOG") 2>&1
 echo "=== $(date -Is) $0 $MODE"
 cd /
+if [ "$MODE" = shadow ]; then
+    # First of all, and before anything that can fail: an update must not stand in the way of giving up the control
+    systemctl disable --now zgolb-master 2>/dev/null || true
+    ! systemctl is-active --quiet zgolb-master || die "zgolb-master is still running."
+    echo "tomlegi no longer controls the charger. rational takes over after about 5 minutes."
+fi
 for p in apt apt-get aptitude dpkg; do
     ! pgrep -x "$p" >/dev/null || die "$p is running. Try again later."
 done
@@ -96,6 +102,12 @@ fi
 "$APP/.venv/bin/pip" install -q --no-cache-dir -r "$APP/local/requirements.txt"
 (cd "$APP" && runuser -u "$SERVICE_USER" -- env PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest test_budget test_retry test_local test_shadow test_master) ||
     die "The tests failed. Nothing was installed."
+
+if [ "$MODE" = master ]; then
+    (cd "$(dirname "$CONFIG")" && runuser -u "$SERVICE_USER" -- env PYTHONDONTWRITEBYTECODE=1 \
+        "$APP/.venv/bin/python" "$APP/local/master.py" --check) ||
+        die "tomlegi could not write to the database rational reads. Check cloud-url and cloud-token in $CONFIG. Nothing was switched."
+fi
 
 # --- InfluxDB from InfluxData's repository, and nothing else from it ---
 install -d -m 755 "$STATE" /etc/apt/keyrings /etc/influxdb "$(dirname "$CONFIG")" "$(dirname "$DROPIN")"
